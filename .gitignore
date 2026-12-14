@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtual environments
+/venv/
+/build-env/
+/mac-env/
+/win-env/
+
+# Generated installer & build artifacts
+/build/
+/dist/
+/launch.sh
+/launch-windows.cmd
+launch.sh.pre-setup
+*.spec
+
+# OS files
+.DS_Store
