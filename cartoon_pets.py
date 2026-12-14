@@ -398,9 +398,18 @@ class CartoonPetsApp:
         self.active_pets: Dict[str, dict] = {}
         self.panel_switches: Dict[str, object] = {}
         self.panel_window = None
+        self._syncing_switch = False
 
         self.bounds = self._detect_bounds()
         self.sprites = self._preload_sprites()
+        self._pointer_tracker = None
+        try:
+            from x11_overlay import PointerTracker
+            self._pointer_tracker = PointerTracker()
+        except Exception:
+            self._pointer_tracker = None
+
+        self._install_pet_css()
 
         write_pid_file()
         signal.signal(signal.SIGTERM, lambda *_: self.quit())
@@ -413,6 +422,25 @@ class CartoonPetsApp:
             self.summon(name)
 
         self.GLib.timeout_add(TICK_MS, self._on_tick)
+
+    def _install_pet_css(self) -> None:
+        css = self.Gtk.CssProvider()
+        css.load_from_data(b"""
+            #cartoon-pet-window, #cartoon-pet-window * {
+                background-color: transparent;
+                background-image: none;
+                border: none;
+                box-shadow: none;
+                outline: none;
+                margin: 0;
+                padding: 0;
+            }
+        """)
+        screen = self.Gdk.Screen.get_default()
+        if screen is not None:
+            self.Gtk.StyleContext.add_provider_for_screen(
+                screen, css, self.Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
 
     def _detect_bounds(self) -> Tuple[float, float, float, float]:
         disp = self.Gdk.Display.get_default()
@@ -450,10 +478,15 @@ class CartoonPetsApp:
             w * 4,
         )
 
-    def _apply_window_mode(self, win) -> None:
+    def _apply_window_mode(self, win, title: Optional[str] = None) -> None:
         gdk_win = win.get_window()
         if gdk_win is None:
             return
+        if hasattr(gdk_win, "set_shadow_width"):
+            try:
+                gdk_win.set_shadow_width(0, 0, 0, 0)
+            except Exception:
+                pass
         if self.interactive:
             win.set_accept_focus(True)
             try:
@@ -466,6 +499,22 @@ class CartoonPetsApp:
                 gdk_win.input_shape_combine_region(self.cairo.Region(), 0, 0)
             except Exception:
                 pass
+        win.set_keep_above(True)
+        win_title = title or win.get_title()
+        if win_title:
+            try:
+                from x11_overlay import apply_overlay_hints
+                apply_overlay_hints(
+                    win_title,
+                    click_through=not self.interactive,
+                    restore_input_shape=self.interactive,
+                    no_focus=not self.interactive,
+                    always_on_top=True,
+                    skip_taskbar=True,
+                    sticky=True,
+                )
+            except Exception:
+                pass
 
     def summon(self, name: str) -> None:
         if name in self.active_pets or name not in CHARACTERS:
@@ -474,34 +523,51 @@ class CartoonPetsApp:
         Gtk = self.Gtk
         Gdk = self.Gdk
 
+        title = f"CartoonPet-{name}"
         win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-        win.set_title(f"CartoonPet-{name}")
+        win.set_title(title)
+        win.set_name("cartoon-pet-window")
         win.set_decorated(False)
-        win.set_app_paintable(True)
         win.set_resizable(False)
         win.set_default_size(CANVAS_SIZE, CANVAS_SIZE)
+        win.set_size_request(CANVAS_SIZE, CANVAS_SIZE)
         win.set_keep_above(True)
         win.set_skip_taskbar_hint(True)
         win.set_skip_pager_hint(True)
+        win.stick()
+        win.set_type_hint(Gdk.WindowTypeHint.UTILITY)
         win.set_accept_focus(self.interactive)
         win.set_focus_on_map(False)
 
         screen = win.get_screen()
         visual = screen.get_rgba_visual()
-        if visual is not None:
+        if visual is not None and screen.is_composited():
             win.set_visual(visual)
-
-        css = Gtk.CssProvider()
-        css.load_from_data(b"window, * { background-color: transparent; background-image: none; border: none; }")
-        Gtk.StyleContext.add_provider_for_screen(screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-
-        image = Gtk.Image()
-        win.add(image)
 
         min_x, min_y, max_x, max_y = self.bounds
         sx = random.uniform(min_x + 40, max(min_x + 60, max_x - 40))
         sy = random.uniform(min_y + 40, max(min_y + 60, max_y - 40))
         brain = CartoonPetBrain(name, sx, sy, self.bounds, speed_multiplier=self.speed)
+
+        initial_pose = brain.step()
+        initial_frame = self.sprites[name][initial_pose.view][0][0]
+        initial_comp = render_pet_frame(
+            initial_frame,
+            facing_right=initial_pose.facing_right,
+            view=initial_pose.view,
+            depth_scale=initial_pose.depth_scale,
+            offset_x=initial_pose.offset_x,
+            offset_y=initial_pose.offset_y,
+            scale_x=initial_pose.scale_x,
+            scale_y=initial_pose.scale_y,
+            tilt_deg=initial_pose.tilt_deg,
+            emote=initial_pose.emote,
+            emote_progress=initial_pose.emote_progress,
+            canvas_size=CANVAS_SIZE,
+            sprite_size=SPRITE_SIZE,
+        )
+        image = Gtk.Image.new_from_pixbuf(self._pil_to_pixbuf(initial_comp))
+        win.add(image)
 
         pet_rec = {
             "window": win,
@@ -520,11 +586,13 @@ class CartoonPetsApp:
         win.connect("button-press-event", lambda w, ev, n=name: self._on_pet_click(n, ev))
         win.connect("button-release-event", lambda w, ev, n=name: self._on_pet_release(n))
         win.connect("motion-notify-event", lambda w, ev, n=name: self._on_pet_drag(n, ev))
-        win.connect("realize", lambda w: self._apply_window_mode(w))
+        win.connect("realize", lambda w, t=title: self._apply_window_mode(w, t))
+        win.connect("map-event", lambda w, _ev, t=title: (self._apply_window_mode(w, t), False)[1])
 
         win.move(int(round(brain.x)), int(round(brain.y)))
         win.show_all()
-        self._apply_window_mode(win)
+        self._apply_window_mode(win, title)
+        self.GLib.idle_add(lambda w=win, t=title: (self._apply_window_mode(w, t), False)[1])
 
         self.active_pets[name] = pet_rec
         self._sync_panel_switch(name, True)
@@ -540,7 +608,11 @@ class CartoonPetsApp:
     def _sync_panel_switch(self, name: str, active: bool) -> None:
         sw = self.panel_switches.get(name)
         if sw is not None and sw.get_active() != active:
-            sw.set_active(active)
+            self._syncing_switch = True
+            try:
+                sw.set_active(active)
+            finally:
+                self._syncing_switch = False
 
     def _on_pet_click(self, name: str, ev) -> bool:
         if not self.interactive or name not in self.active_pets:
@@ -577,6 +649,21 @@ class CartoonPetsApp:
         return False
 
     def _global_pointer(self) -> Optional[Tuple[float, float]]:
+        if self._pointer_tracker is not None:
+            pos = self._pointer_tracker.get_position()
+            if pos is not None:
+                rx, ry = pos
+                disp = self.Gdk.Display.get_default()
+                if hasattr(self._pointer_tracker, "get_screen_size") and disp is not None:
+                    x11_sz = self._pointer_tracker.get_screen_size()
+                    mon = disp.get_primary_monitor() or (
+                        disp.get_monitor(0) if disp.get_n_monitors() > 0 else None
+                    )
+                    if x11_sz and x11_sz[0] > 0 and x11_sz[1] > 0 and mon is not None:
+                        geo = mon.get_geometry()
+                        if geo.width > 0 and geo.height > 0:
+                            return rx * (geo.width / x11_sz[0]), ry * (geo.height / x11_sz[1])
+                return float(rx), float(ry)
         disp = self.Gdk.Display.get_default()
         if disp is None:
             return None
@@ -688,7 +775,7 @@ class CartoonPetsApp:
 
             sw = Gtk.Switch()
             sw.set_valign(Gtk.Align.CENTER)
-            sw.connect("notify::active", lambda s, _p, n=name: self.summon(n) if s.get_active() else self.dismiss(n))
+            sw.connect("notify::active", self._on_switch_toggled, name)
             self.panel_switches[name] = sw
             row.pack_start(sw, False, False, 0)
 
@@ -731,6 +818,14 @@ class CartoonPetsApp:
 
         win.show_all()
         self.panel_window = win
+
+    def _on_switch_toggled(self, sw, _pspec, name: str) -> None:
+        if self._syncing_switch:
+            return
+        if sw.get_active():
+            self.summon(name)
+        else:
+            self.dismiss(name)
 
     def _trigger_or_summon(self, name: str) -> None:
         if name not in self.active_pets:
