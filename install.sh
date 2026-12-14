@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PokeDeskBuddy - Cross-platform (Linux & macOS) from-scratch installer & clean-reinstall script.
+# CartoonDeskBuddy - Cross-platform (Linux & macOS) from-scratch installer & clean-reinstall script.
 # Compatible with both GNU Bash (Linux) and Bash 3.2 (macOS default).
 #
 # Re-running this script completely erases previous PokeDeskBuddy configuration,
@@ -63,15 +63,15 @@ ALIASES=(
     stop-pokemon stop-all
 )
 
-log()  { printf '[PokeDeskBuddy] %s\n' "$*"; }
-warn() { printf '[PokeDeskBuddy] WARNING: %s\n' "$*" >&2; }
-die()  { printf '[PokeDeskBuddy] ERROR: %s\n' "$*" >&2; exit 1; }
+log()  { printf '[CartoonDeskBuddy] %s\n' "$*"; }
+warn() { printf '[CartoonDeskBuddy] WARNING: %s\n' "$*" >&2; }
+die()  { printf '[CartoonDeskBuddy] ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
     cat <<'EOF'
 Usage: ./install.sh [OPTIONS]
 
-Sets up PokeDeskBuddy completely from scratch on Linux (native GTK3 + GdkPixbuf)
+Sets up CartoonDeskBuddy completely from scratch on Linux (native GTK3 + GdkPixbuf)
 or macOS (native AppKit / PyObjC) for true per-pixel transparent, borderless,
 click-through desktop pets with 3D front/back animations and hover reactions.
 
@@ -401,7 +401,7 @@ case "$cmd" in
     spawn-mightyraju|spawn-mighty-raju|spawn-raju|spwan-mightyraju|spwan-mighty-raju) pokemon=mightyraju ;;
     spawn-all|spwan-all) pokemon=--all ;;
     launch.sh) pokemon="${1:-doraemon}"; [[ $# -eq 0 ]] || shift ;;
-    *) echo "Unknown Pokemon command: $cmd" >&2; exit 2 ;;
+    *) echo "Unknown buddy command: $cmd" >&2; exit 2 ;;
 esac
 
 debug=0
@@ -481,7 +481,7 @@ print_summary() {
     cat <<EOF
 
 ============================================================
-PokeDeskBuddy installation complete! ($OS_NAME)
+CartoonDeskBuddy installation complete! ($OS_NAME)
 ============================================================
 Reload your shell PATH (first time only):
   $reload_cmd
@@ -519,7 +519,7 @@ main() {
     erase_old_config
 
     if [[ "$UNINSTALL_ONLY" -eq 1 ]]; then
-        log "PokeDeskBuddy has been completely uninstalled."
+        log "CartoonDeskBuddy has been completely uninstalled."
         exit 0
     fi
 
